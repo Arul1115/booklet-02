@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#2563EB">
+<title>Scan Portal · Medical Booklet OCR</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<!-- Firebase (compat, no bundler needed) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+
+<!-- OCR engine (client-side, no key required) -->
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.0.5/dist/tesseract.min.js"></script>
+
+<style>
+:root{
+  --navy:#0F2A4A;
+  --blue:#2563EB;
+  --blue-light:#4F8EF7;
+  --sky:#EAF3FF;
+  --bg:#F4F6F9;
+  --white:#FFFFFF;
+  --green:#16A34A;
+  --green-bg:#E9F9EF;
+  --amber:#F59E0B;
+  --amber-bg:#FFF6E5;
+  --red:#DC2626;
+  --red-bg:#FDEBEA;
+  --border:#E3E9F1;
+  --muted:#64748B;
+  --radius:18px;
+  --shadow:0 10px 30px -12px rgba(15,42,74,.18);
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0;padding:0;height:100%;}
+body{
+  font-family:'Inter',sans-serif;
+  background:
+    radial-gradient(1200px 600px at 100% -10%, #DCEBFF 0%, transparent 60%),
+    radial-gradient(900px 500px at -10% 0%, #EAF3FF 0%, transparent 55%),
+    var(--bg);
+  color:var(--navy);
+  min-height:100vh;
+  overscroll-behavior-y:none;
+}
+h1,h2,h3,.display{font-family:'Poppins',sans-serif;}
+button{font-family:inherit;}
+#app{max-width:480px;margin:0 auto;min-height:100vh;position:relative;padding-bottom:110px;}
+
+/* ---------- Topbar ---------- */
+.topbar{
+  position:sticky;top:0;z-index:20;
+  padding:18px 20px 14px;
+  background:rgba(244,246,249,.85);
+  backdrop-filter:blur(14px);
+  display:flex;align-items:center;justify-content:space-between;
+}
+.brand{display:flex;align-items:center;gap:10px;}
+.brand .mark{
+  width:38px;height:38px;border-radius:11px;
+  background:linear-gradient(145deg,var(--blue),var(--navy));
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:var(--shadow);
+}
+.brand .mark svg{width:20px;height:20px;stroke:#fff;}
+.brand .txt div:first-child{font-family:'Poppins';font-weight:700;font-size:15px;line-height:1.1;}
+.brand .txt div:last-child{font-size:11px;color:var(--muted);}
+.avatar{
+  width:36px;height:36px;border-radius:50%;
+  background:var(--sky);border:1px solid var(--border);
+  display:flex;align-items:center;justify-content:center;
+  font-family:'Poppins';font-weight:700;color:var(--blue);font-size:13px;cursor:pointer;
+}
+
+/* ---------- Screens ---------- */
+.screen{display:none;padding:4px 20px 20px;animation:fade .25s ease;}
+.screen.active{display:block;}
+@keyframes fade{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:translateY(0);}}
+
+/* ---------- Stat row ---------- */
+.stat-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0 18px;}
+.stat-card{
+  background:rgba(255,255,255,.75);
+  border:1px solid var(--border);
+  border-radius:16px;padding:14px 10px;text-align:center;
+  backdrop-filter:blur(10px);
+}
+.stat-card .num{font-family:'Poppins';font-weight:800;font-size:22px;color:var(--navy);}
+.stat-card .lbl{font-size:11px;color:var(--muted);margin-top:2px;font-weight:500;}
+.stat-card.pending .num{color:var(--amber);}
+.stat-card.approved .num{color:var(--green);}
+
+.section-title{
+  display:flex;align-items:center;justify-content:space-between;
+  margin:22px 0 10px;
+}
+.section-title h2{font-size:15px;margin:0;font-weight:700;}
+.section-title span{font-size:12px;color:var(--blue);font-weight:600;cursor:pointer;}
+
+/* ---------- Recent list ---------- */
+.recent-item{
+  display:flex;align-items:center;gap:12px;
+  background:var(--white);border:1px solid var(--border);
+  border-radius:16px;padding:10px;margin-bottom:10px;
+  box-shadow:0 2px 10px -6px rgba(15,42,74,.08);
+}
+.recent-item img{width:46px;height:58px;object-fit:cover;border-radius:9px;background:var(--sky);}
+.recent-item .meta{flex:1;min-width:0;}
+.recent-item .doc{font-weight:700;font-size:13.5px;color:var(--navy);}
+.recent-item .title{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;}
+.recent-item .time{font-size:10.5px;color:#94A3B8;margin-top:4px;}
+.badge{font-size:10px;font-weight:700;padding:4px 9px;border-radius:20px;white-space:nowrap;}
+.badge.pending{background:var(--amber-bg);color:var(--amber);}
+.badge.approved{background:var(--green-bg);color:var(--green);}
+.badge.rejected{background:var(--red-bg);color:var(--red);}
+.empty{text-align:center;color:var(--muted);font-size:13px;padding:30px 0;}
+
+/* ---------- Scan FAB ---------- */
+.fab-wrap{
+  position:fixed;bottom:0;left:0;right:0;
+  display:flex;justify-content:center;
+  padding:18px 20px calc(18px + env(safe-area-inset-bottom));
+  background:linear-gradient(to top, var(--bg) 55%, transparent);
+  max-width:480px;margin:0 auto;
+}
+.fab{
+  width:100%;max-width:440px;
+  background:linear-gradient(135deg,var(--blue),#1D4ED8);
+  color:#fff;border:none;border-radius:20px;
+  padding:17px;font-size:15.5px;font-weight:700;font-family:'Poppins';
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  box-shadow:0 14px 30px -8px rgba(37,99,235,.55);
+  cursor:pointer;
+}
+.fab svg{width:20px;height:20px;}
+.fab:active{transform:scale(.98);}
+
+/* ---------- Review Screen ---------- */
+.photo-frame{
+  position:relative;border-radius:20px;overflow:hidden;
+  box-shadow:var(--shadow);background:var(--navy);
+  aspect-ratio:3/4;
+}
+.photo-frame img{width:100%;height:100%;object-fit:cover;display:block;}
+.zone-tag{
+  position:absolute;left:10px;top:10px;
+  background:rgba(255,255,255,.92);color:var(--blue);
+  font-size:10.5px;font-weight:700;padding:5px 10px;border-radius:8px;
+  display:flex;align-items:center;gap:6px;
+}
+.zone-tag .dot{width:6px;height:6px;border-radius:50%;background:var(--blue);animation:pulse 1.4s infinite;}
+@keyframes pulse{0%,100%{opacity:1;}50%{opacity:.25;}}
+.scan-overlay{
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:rgba(15,42,74,.55); backdrop-filter:blur(2px); color:#fff; gap:10px; text-align:center; padding:0 30px;
+}
+.spinner{width:34px;height:34px;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+.field{margin-top:18px;}
+.field label{
+  display:flex;align-items:center;justify-content:space-between;
+  font-size:12px;font-weight:700;color:var(--navy);margin-bottom:7px;
+}
+.conf{font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:20px;}
+.conf.high{background:var(--green-bg);color:var(--green);}
+.conf.mid{background:var(--amber-bg);color:var(--amber);}
+.conf.low{background:var(--red-bg);color:var(--red);}
+.field input, .field textarea{
+  width:100%;border:1.5px solid var(--border);border-radius:14px;
+  padding:13px 14px;font-size:14.5px;font-family:'Inter';color:var(--navy);
+  background:var(--white);resize:vertical;
+}
+.field input:focus, .field textarea:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 4px rgba(37,99,235,.12);}
+.field small{display:block;margin-top:5px;color:var(--muted);font-size:11px;}
+
+.dupe-banner{
+  display:none;margin-top:16px;background:var(--amber-bg);border:1px solid #FBD897;
+  border-radius:14px;padding:12px 14px;font-size:12.5px;color:#92610A;font-weight:600;
+}
+
+.btn-row{display:flex;gap:10px;margin-top:22px;}
+.btn{
+  flex:1;border:none;border-radius:15px;padding:14px;font-weight:700;font-size:14px;
+  font-family:'Poppins';cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;
+}
+.btn.primary{background:linear-gradient(135deg,var(--blue),#1D4ED8);color:#fff;box-shadow:0 10px 22px -8px rgba(37,99,235,.5);}
+.btn.ghost{background:var(--white);color:var(--navy);border:1.5px solid var(--border);}
+.btn.danger{background:var(--red-bg);color:var(--red);}
+.btn:disabled{opacity:.55;pointer-events:none;}
+
+/* ---------- Toast ---------- */
+#toast-container{position:fixed;top:14px;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:100;pointer-events:none;}
+.toast{
+  background:var(--navy);color:#fff;padding:11px 18px;border-radius:30px;font-size:12.5px;font-weight:600;
+  box-shadow:0 10px 24px -8px rgba(0,0,0,.35);animation:toastIn .25s ease;
+}
+.toast.success{background:var(--green);}
+.toast.error{background:var(--red);}
+@keyframes toastIn{from{opacity:0;transform:translateY(-10px);}to{opacity:1;transform:translateY(0);}}
+
+/* ---------- Setup sheet ---------- */
+.sheet-backdrop{position:fixed;inset:0;background:rgba(15,42,74,.45);z-index:40;display:none;align-items:flex-end;justify-content:center;}
+.sheet{width:100%;max-width:480px;background:var(--white);border-radius:24px 24px 0 0;padding:22px 22px calc(22px + env(safe-area-inset-bottom));}
+.sheet h3{margin:0 0 4px;font-size:16px;}
+.sheet p{margin:0 0 16px;font-size:12.5px;color:var(--muted);}
+
+.hidden-input{display:none;}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div class="topbar">
+    <div class="brand">
+      <div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5a2 2 0 0 1 2-2h2M4 17v2a2 2 0 0 0 2 2h2M20 7V5a2 2 0 0 0-2-2h-2M20 17v2a2 2 0 0 1-2 2h-2M9 12h6M12 9v6"/></svg></div>
+      <div class="txt"><div>Scan Portal</div><div id="employeeLabel">Set your name</div></div>
+    </div>
+    <div class="avatar" id="avatarBtn">👤</div>
+  </div>
+
+  <!-- HOME -->
+  <main id="screen-home" class="screen active">
+    <div class="stat-row">
+      <div class="stat-card"><div class="num" id="statToday">0</div><div class="lbl">Today</div></div>
+      <div class="stat-card pending"><div class="num" id="statPending">0</div><div class="lbl">Pending</div></div>
+      <div class="stat-card approved"><div class="num" id="statApproved">0</div><div class="lbl">Approved</div></div>
+    </div>
+
+    <div class="section-title"><h2>Recent Scans</h2></div>
+    <div id="recentList"><div class="empty">Loading recent scans…</div></div>
+  </main>
+
+  <!-- REVIEW -->
+  <main id="screen-review" class="screen">
+    <div class="section-title" style="margin-top:2px;"><h2>Review Scan</h2></div>
+    <div class="photo-frame">
+      <img id="reviewPhoto" src="" alt="Booklet photo">
+      <div class="zone-tag"><span class="dot"></span>Sticker &amp; title detected</div>
+      <div class="scan-overlay" id="ocrOverlay">
+        <div class="spinner"></div>
+        <div id="ocrStatus" style="font-size:13px;font-weight:600;">Reading doctor sticker…</div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Doctor Name <span class="conf" id="confDoctor">--%</span></label>
+      <input type="text" id="inputDoctor" placeholder="e.g. Dr Amaresh">
+      <small>Read from the white sticker at the top of the booklet.</small>
+    </div>
+
+    <div class="field">
+      <label>Booklet Title <span class="conf" id="confTitle">--%</span></label>
+      <textarea id="inputTitle" rows="3" placeholder="Booklet title"></textarea>
+    </div>
+
+    <div class="dupe-banner" id="dupeBanner">⚠️ A booklet with this doctor &amp; title was already scanned today.</div>
+
+    <div class="btn-row">
+      <button class="btn ghost" id="btnRetake">Retake</button>
+      <button class="btn ghost" id="btnCancel">Cancel</button>
+    </div>
+    <div class="btn-row">
+      <button class="btn primary" id="btnSave" style="flex:2;">💾 Save Booklet</button>
+    </div>
+  </main>
+
+  <div class="fab-wrap" id="fabWrap">
+    <button class="fab" id="btnScan">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9a2 2 0 0 1 2-2h.5l1-1.5A2 2 0 0 1 8.2 4.5h7.6a2 2 0 0 1 1.7 1L18.5 7H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      Scan New Booklet
+    </button>
+  </div>
+
+  <input type="file" accept="image/*" capture="environment" id="cameraInput" class="hidden-input">
+
+  <div id="toast-container"></div>
+
+  <!-- Employee name sheet -->
+  <div class="sheet-backdrop" id="sheetBackdrop">
+    <div class="sheet">
+      <h3>Your name</h3>
+      <p>Shown against every booklet you scan today.</p>
+      <div class="field" style="margin-top:0;">
+        <input type="text" id="employeeInput" placeholder="e.g. Ravi Kumar">
+      </div>
+      <div class="btn-row"><button class="btn primary" id="btnSaveEmployee" style="flex:1;">Save</button></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ======================= FIREBASE ======================= */
+const firebaseConfig = {
+  apiKey: "AIzaSyAW2fQ-0DEbvtjv47EHGfEKude9w2iFREg",
+  authDomain: "cheque-payment-cmea.firebaseapp.com",
+  databaseURL: "https://cheque-payment-cmea-default-rtdb.firebaseio.com",
+  projectId: "cheque-payment-cmea",
+  storageBucket: "cheque-payment-cmea.firebasestorage.app",
+  messagingSenderId: "697860251170",
+  appId: "1:697860251170:web:d6990c3b02bf59e3ff747b",
+  measurementId: "G-FR6SN72PP0"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+const storage = firebase.storage();
+const BOOKLETS = db.collection('booklets');
+
+/* ======================= STATE ======================= */
+let currentPhotoBlob = null;
+let currentPhotoDataUrl = null;
+let ocrConfDoctor = 0, ocrConfTitle = 0;
+let employeeName = localStorage.getItem('mbo_employee') || '';
+
+/* ======================= HELPERS ======================= */
+function $(id){return document.getElementById(id);}
+function showScreen(id){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  $(id).classList.add('active');
+  $('fabWrap').style.display = (id==='screen-home') ? 'flex' : 'none';
+}
+function toast(msg, type=''){
+  const t=document.createElement('div');
+  t.className='toast'+(type?' '+type:'');
+  t.textContent=msg;
+  $('toast-container').appendChild(t);
+  setTimeout(()=>t.remove(),3000);
+}
+function confClass(v){ return v>=85 ? 'high' : v>=60 ? 'mid' : 'low'; }
+function pad(n){return n.toString().padStart(2,'0');}
+function fmtTime(d){let h=d.getHours(),m=pad(d.getMinutes());const ap=h>=12?'PM':'AM';h=h%12; if(h===0)h=12; return `${h}:${m} ${ap}`;}
+function isToday(d){const t=new Date();return d.getFullYear()===t.getFullYear() && d.getMonth()===t.getMonth() && d.getDate()===t.getDate();}
+
+/* ======================= EMPLOYEE NAME ======================= */
+function refreshEmployeeLabel(){
+  $('employeeLabel').textContent = employeeName ? employeeName : 'Set your name';
+}
+refreshEmployeeLabel();
+$('avatarBtn').onclick = ()=>{ $('employeeInput').value = employeeName; $('sheetBackdrop').style.display='flex'; };
+$('sheetBackdrop').onclick = (e)=>{ if(e.target===$('sheetBackdrop')) $('sheetBackdrop').style.display='none'; };
+$('btnSaveEmployee').onclick = ()=>{
+  employeeName = $('employeeInput').value.trim() || 'Unnamed';
+  localStorage.setItem('mbo_employee', employeeName);
+  refreshEmployeeLabel();
+  $('sheetBackdrop').style.display='none';
+};
+if(!employeeName){ setTimeout(()=>{ $('sheetBackdrop').style.display='flex'; }, 400); }
+
+/* ======================= HOME: STATS + RECENT (REALTIME) ======================= */
+BOOKLETS.orderBy('createdAt','desc').limit(60).onSnapshot(snap=>{
+  let today=0, pending=0, approved=0;
+  const items=[];
+  snap.forEach(doc=>{
+    const d=doc.data();
+    const created = d.createdAt && d.createdAt.toDate ? d.createdAt.toDate() : new Date();
+    if(isToday(created)) today++;
+    if(d.status==='pending') pending++;
+    if(d.status==='approved') approved++;
+    items.push({id:doc.id, ...d, created});
+  });
+  $('statToday').textContent = today;
+  $('statPending').textContent = pending;
+  $('statApproved').textContent = approved;
+
+  if(items.length===0){
+    $('recentList').innerHTML = '<div class="empty">No booklets scanned yet.<br>Tap "Scan New Booklet" to begin.</div>';
+    return;
+  }
+  $('recentList').innerHTML = items.slice(0,15).map(it=>`
+    <div class="recent-item">
+      <img src="${it.photoURL||''}" onerror="this.style.background='#EAF3FF'">
+      <div class="meta">
+        <div class="doc">${escapeHtml(it.doctorName||'Unknown Doctor')}</div>
+        <div class="title">${escapeHtml(it.bookletTitle||'')}</div>
+        <div class="time">${it.created.toLocaleDateString()} · ${fmtTime(it.created)} · ${escapeHtml(it.employeeName||'')}</div>
+      </div>
+      <span class="badge ${it.status||'pending'}">${(it.status||'pending')}</span>
+    </div>
+  `).join('');
+}, err=>{
+  console.error(err);
+  $('recentList').innerHTML = '<div class="empty">Could not load data. Check your Firebase / network setup.</div>';
+});
+
+function escapeHtml(s){ return (s||'').replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+/* ======================= CAMERA CAPTURE ======================= */
+$('btnScan').onclick = ()=> $('cameraInput').click();
+$('cameraInput').onchange = async (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  e.target.value = '';
+  const dataUrl = await fileToDataUrl(file);
+  currentPhotoDataUrl = dataUrl;
+  $('reviewPhoto').src = dataUrl;
+  $('inputDoctor').value = '';
+  $('inputTitle').value = '';
+  $('confDoctor').textContent='--%'; $('confDoctor').className='conf';
+  $('confTitle').textContent='--%'; $('confTitle').className='conf';
+  $('dupeBanner').style.display='none';
+  showScreen('screen-review');
+  runOcr(dataUrl);
+};
+function fileToDataUrl(file){
+  return new Promise((res,rej)=>{
+    const r = new FileReader();
+    r.onload = ()=>res(r.result);
+    r.onerror = rej;
+    r.readAsDataURL(file);
+  });
+}
+
+/* ======================= IMAGE ENHANCEMENT ======================= */
+// Auto-crop is approximated as a full-frame straighten; contrast/shadow removal is
+// applied via canvas filters (grayscale + contrast + brightness boost) before OCR.
+function enhanceImage(dataUrl){
+  return new Promise((resolve)=>{
+    const img = new Image();
+    img.onload = ()=>{
+      const maxW = 1100;
+      const scale = Math.min(1, maxW/img.width);
+      const w = Math.round(img.width*scale), h = Math.round(img.height*scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.filter = 'grayscale(0.35) contrast(1.35) brightness(1.08)';
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas);
+    };
+    img.src = dataUrl;
+  });
+}
+
+/* ======================= OCR ======================= */
+async function runOcr(dataUrl){
+  $('ocrOverlay').style.display='flex';
+  $('btnSave').disabled = true;
+  try{
+    $('ocrStatus').textContent = 'Enhancing image…';
+    const canvas = await enhanceImage(dataUrl);
+
+    $('ocrStatus').textContent = 'Reading text (sticker + title)…';
+    const { data } = await Tesseract.recognize(canvas, 'eng', {
+      logger: m=>{
+        if(m.status==='recognizing text'){
+          $('ocrStatus').textContent = `Recognizing text… ${Math.round((m.progress||0)*100)}%`;
+        }
+      }
+    });
+
+    const h = canvas.height;
+    let lines = (data.lines || [])
+      .map(l=>({ text: (l.text||'').replace(/\s+/g,' ').trim(), y: l.bbox ? l.bbox.y0 : 0, conf: l.confidence || 0 }))
+      .filter(l=>l.text.length>0)
+      .sort((a,b)=>a.y-b.y);
+
+    if(lines.length===0){
+      $('ocrStatus').textContent = 'No text detected — please type manually.';
+      ocrConfDoctor = 0; ocrConfTitle = 0;
+    } else {
+      // Doctor name: topmost short line within the top band of the image (the white sticker).
+      const topBand = h*0.18;
+      let doctorLine = lines.find(l=>l.y <= topBand) || lines[0];
+      let doctorName = doctorLine.text.replace(/^dr[.\s]*/i,'Dr ').trim();
+      if(!/^dr/i.test(doctorName)) doctorName = 'Dr ' + doctorName.replace(/^dr\s*/i,'');
+
+      // Booklet title: remaining recognized lines, in reading order.
+      const titleLines = lines.filter(l=>l!==doctorLine).map(l=>l.text);
+      const bookletTitle = titleLines.join(' ').replace(/\s+/g,' ').trim();
+
+      $('inputDoctor').value = doctorName;
+      $('inputTitle').value = bookletTitle;
+
+      ocrConfDoctor = Math.round(doctorLine.conf);
+      ocrConfTitle = titleLines.length
+        ? Math.round(lines.filter(l=>l!==doctorLine).reduce((a,l)=>a+l.conf,0)/titleLines.length)
+        : 0;
+    }
+
+    $('confDoctor').textContent = ocrConfDoctor + '%';
+    $('confDoctor').className = 'conf ' + confClass(ocrConfDoctor);
+    $('confTitle').textContent = ocrConfTitle + '%';
+    $('confTitle').className = 'conf ' + confClass(ocrConfTitle);
+
+    checkDuplicate();
+  }catch(err){
+    console.error(err);
+    toast('OCR failed — please type the fields manually.', 'error');
+  }finally{
+    $('ocrOverlay').style.display='none';
+    $('btnSave').disabled = false;
+  }
+}
+
+/* ======================= DUPLICATE CHECK ======================= */
+let dupeConfirmed = false;
+async function checkDuplicate(){
+  dupeConfirmed = false;
+  $('dupeBanner').style.display='none';
+  const doctorName = $('inputDoctor').value.trim().toLowerCase();
+  const bookletTitle = $('inputTitle').value.trim().toLowerCase();
+  if(!doctorName || !bookletTitle) return;
+  try{
+    const startOfDay = new Date(); startOfDay.setHours(0,0,0,0);
+    const snap = await BOOKLETS.where('doctorNameLower','==',doctorName).limit(20).get();
+    const dupe = snap.docs.some(doc=>{
+      const d = doc.data();
+      const created = d.createdAt && d.createdAt.toDate ? d.createdAt.toDate() : null;
+      return d.bookletTitleLower === bookletTitle && created && created >= startOfDay;
+    });
+    if(dupe){ $('dupeBanner').style.display='block'; }
+  }catch(e){ console.error(e); }
+}
+$('inputDoctor').addEventListener('blur', checkDuplicate);
+$('inputTitle').addEventListener('blur', checkDuplicate);
+
+/* ======================= SAVE / RETAKE / CANCEL ======================= */
+$('btnRetake').onclick = ()=> $('cameraInput').click();
+$('btnCancel').onclick = ()=>{ showScreen('screen-home'); };
+
+$('btnSave').onclick = async ()=>{
+  const doctorName = $('inputDoctor').value.trim();
+  const bookletTitle = $('inputTitle').value.trim();
+  if(!doctorName || !bookletTitle){
+    toast('Please fill in both fields.', 'error');
+    return;
+  }
+  if($('dupeBanner').style.display==='block' && !dupeConfirmed){
+    dupeConfirmed = confirm('Duplicate Found.\n\nA booklet with this doctor & title was already scanned today.\n\nSave anyway?');
+    if(!dupeConfirmed) return;
+  }
+  $('btnSave').disabled = true;
+  $('btnSave').textContent = 'Saving…';
+  try{
+    const blob = await (await fetch(currentPhotoDataUrl)).blob();
+    const filename = `booklets/${Date.now()}_${Math.random().toString(36).slice(2,8)}.jpg`;
+    const ref = storage.ref().child(filename);
+    await ref.put(blob, { contentType: 'image/jpeg' });
+    const photoURL = await ref.getDownloadURL();
+
+    const now = new Date();
+    const record = {
+      doctorName, bookletTitle,
+      doctorNameLower: doctorName.toLowerCase(),
+      bookletTitleLower: bookletTitle.toLowerCase(),
+      photoURL,
+      confidenceDoctor: ocrConfDoctor,
+      confidenceTitle: ocrConfTitle,
+      confidence: Math.round((ocrConfDoctor+ocrConfTitle)/2) || 0,
+      employeeName: employeeName || 'Unnamed',
+      status: 'pending',
+      date: now.toLocaleDateString(),
+      time: fmtTime(now),
+      device: navigator.userAgent.slice(0,120),
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+
+    if(navigator.onLine === false) throw new Error('offline');
+    await BOOKLETS.add(record);
+    toast('Booklet saved ✓', 'success');
+    showScreen('screen-home');
+  }catch(err){
+    console.error(err);
+    // Queue offline so nothing is lost if connectivity drops mid-shift.
+    queueOffline({ currentPhotoDataUrl, doctorName, bookletTitle, ocrConfDoctor, ocrConfTitle, employeeName });
+    toast('No connection — booklet queued, will sync automatically.', 'error');
+    showScreen('screen-home');
+  }finally{
+    $('btnSave').disabled = false;
+    $('btnSave').textContent = '💾 Save Booklet';
+  }
+};
+
+/* ======================= OFFLINE QUEUE ======================= */
+function queueOffline(payload){
+  const q = JSON.parse(localStorage.getItem('mbo_queue') || '[]');
+  q.push(payload);
+  localStorage.setItem('mbo_queue', JSON.stringify(q));
+}
+async function flushOfflineQueue(){
+  const q = JSON.parse(localStorage.getItem('mbo_queue') || '[]');
+  if(q.length===0) return;
+  const remaining = [];
+  for(const item of q){
+    try{
+      const blob = await (await fetch(item.currentPhotoDataUrl)).blob();
+      const filename = `booklets/${Date.now()}_${Math.random().toString(36).slice(2,8)}.jpg`;
+      const ref = storage.ref().child(filename);
+      await ref.put(blob, { contentType: 'image/jpeg' });
+      const photoURL = await ref.getDownloadURL();
+      const now = new Date();
+      await BOOKLETS.add({
+        doctorName: item.doctorName, bookletTitle: item.bookletTitle,
+        doctorNameLower: item.doctorName.toLowerCase(), bookletTitleLower: item.bookletTitle.toLowerCase(),
+        photoURL, confidenceDoctor: item.ocrConfDoctor, confidenceTitle: item.ocrConfTitle,
+        confidence: Math.round((item.ocrConfDoctor+item.ocrConfTitle)/2) || 0,
+        employeeName: item.employeeName || 'Unnamed', status:'pending',
+        date: now.toLocaleDateString(), time: fmtTime(now), device: navigator.userAgent.slice(0,120),
+        createdAt: firebase.firestore.FieldValue.serverTimestamp(), updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    }catch(e){ remaining.push(item); }
+  }
+  localStorage.setItem('mbo_queue', JSON.stringify(remaining));
+  if(q.length !== remaining.length) toast(`Synced ${q.length-remaining.length} queued booklet(s) ✓`, 'success');
+}
+window.addEventListener('online', flushOfflineQueue);
+setTimeout(flushOfflineQueue, 2000);
+
+/* ======================= PWA-ish niceties ======================= */
+document.addEventListener('touchmove', function(e){ /* allow normal scroll, no rubber-band lock needed */ }, {passive:true});
+</script>
+</body>
+</html>
